@@ -1,0 +1,452 @@
+{
+  "name": "Automation IA – Tâches Rapport (PDF + Email + Fichier + Autre)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/2 * * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 0],
+      "id": "5288d14c-815c-4f07-9174-f09d060c58e3",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM taches \nWHERE statut = 'en attente' \nORDER BY \n  CASE WHEN priorite = 'haute' THEN 0 ELSE 1 END,\n  cree_le ASC \nLIMIT 1;"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [250, 0],
+      "id": "getTaskPending",
+      "name": "Chercher tâche en attente",
+      "credentials": {
+        "postgres": {
+          "id": "ZZUpnabLnPQ2NuAw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id != null }}",
+              "operator": "exists"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [500, 0],
+      "id": "taskFound",
+      "name": "Tâche trouvée ?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE taches SET statut = 'en cours' WHERE id = {{ $json.id }};\nSELECT * FROM taches WHERE id = {{ $json.id }};"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [800, 0],
+      "id": "setInProgress",
+      "name": "Passer en cours",
+      "credentials": {
+        "postgres": {
+          "id": "ZZUpnabLnPQ2NuAw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama3.2\",\n  \"prompt\": \"TU DOIS RÉPONDRE UNIQUEMENT EN JSON. PAS DE TEXTE AVANT. PAS DE TEXTE APRÈS. PAS D'EXPLICATIONS.\\n\\nTÂCHE À ANALYSER :\\nTitre: {{ $json.titre }}\\nDescription: {{ $json.description }}\\n\\nRÈGLES DE CLASSIFICATION :\\n1. Si 'envoyer', 'notifier', 'email', 'communiquer' → email\\n2. Si 'rapport', 'analyser', 'statistique', 'synthèse' → rapport\\n3. Si 'fichier', 'créer', 'générer', 'document', 'PDF' → fichier\\n4. Sinon → autre\\n\\nFORMAT JSON EXACT : { type_action, contenu, destinataire, fichier_joint, action_suivante, categorie }\\nRÉPONDS MAINTENANT AVEC LE JSON EXACT.\",\n  \"stream\": false\n}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [1100, 0],
+      "id": "llamaAnalyze",
+      "name": "Analyse IA Llama 3.2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9018b1f6-b564-403c-96b2-6c0818dcb01c",
+              "name": "ia_json",
+              "value": "={{ $json.response }}"
+            },
+            {
+              "id": "0c2b3d43-81c8-4e0a-9346-1d4f9e1b0e2f",
+              "name": "type_action",
+              "value": "={{ JSON.parse($json.response).type_action }}"
+            },
+            {
+              "id": "6d7e8f90-a1b2-4c3d-8e4f-5a6b7c8d9e0a",
+              "name": "contenu",
+              "value": "={{ JSON.parse($json.response).contenu }}"
+            },
+            {
+              "id": "b2c3d4e5-f6a7-4b8c-9d0e-1a2b3c4d5e6f",
+              "name": "destinataire",
+              "value": "={{ JSON.parse($json.response).destinataire }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1350, 0],
+      "id": "parseIA",
+      "name": "Parser JSON IA"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+              "conditions": [
+                {
+                  "leftValue": "={{ $json.type_action }}",
+                  "rightValue": "email",
+                  "operator": "equals"
+                }
+              ],
+              "outputKey": "email"
+            },
+            {
+              "id": "8b9c0d1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e",
+              "conditions": [
+                {
+                  "leftValue": "={{ $json.type_action }}",
+                  "rightValue": "rapport",
+                  "operator": "equals"
+                }
+              ],
+              "outputKey": "rapport"
+            },
+            {
+              "id": "9c0d1e2f-3a4b-5c6d-8e7f-9a0b1c2d3e4f",
+              "conditions": [
+                {
+                  "leftValue": "={{ $json.type_action }}",
+                  "rightValue": "fichier",
+                  "operator": "equals"
+                }
+              ],
+              "outputKey": "fichier"
+            },
+            {
+              "id": "0d1e2f3a-4b5c-6d7e-8f9a-0b1c2d3e4f5a",
+              "conditions": [
+                {
+                  "leftValue": "={{ $json.type_action }}",
+                  "rightValue": "autre",
+                  "operator": "equals"
+                }
+              ],
+              "outputKey": "autre"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [1600, 0],
+      "id": "switchAction",
+      "name": "Switch type_action"
+    },
+    {
+      "parameters": {
+        "fromEmail": "faxtyjosix@gmail.com",
+        "toEmail": "={{ $json.destinataire }}",
+        "subject": "={{ $json.titre }}",
+        "emailFormat": "text",
+        "text": "={{ $json.contenu }}"
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1850, -200],
+      "id": "sendEmailSimple",
+      "name": "Envoyer Email Simple",
+      "credentials": {
+        "smtp": {
+          "id": "xHalNELqyb2WnTcf",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "jsonToBinary",
+        "sourceKey": "contenu",
+        "binaryProperty": "data",
+        "fileName": "index.html",
+        "mimeType": "text/html"
+      },
+      "type": "n8n-nodes-base.moveBinaryData",
+      "typeVersion": 1,
+      "position": [1850, 50],
+      "id": "htmlRapportToBinary",
+      "name": "HTML Rapport → index.html"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://gotenberg:3000/forms/chromium/convert/html",
+        "responseFormat": "file",
+        "sendBody": true,
+        "specifyBody": "form-data",
+        "headerParametersUi": {
+          "parameter": [
+            { "name": "Accept", "value": "application/pdf" }
+          ]
+        },
+        "bodyParametersUi": {
+          "parameter": [
+            {
+              "name": "index.html",
+              "value": "data",
+              "type": "file"
+            },
+            { "name": "marginTop", "value": "20" },
+            { "name": "marginBottom", "value": "20" },
+            { "name": "marginLeft", "value": "20" },
+            { "name": "marginRight", "value": "20" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [2050, 50],
+      "id": "gotenbergRapport",
+      "name": "Générer PDF Rapport"
+    },
+    {
+      "parameters": {
+        "fromEmail": "faxtyjosix@gmail.com",
+        "toEmail": "={{ $json.destinataire }}",
+        "subject": "Rapport PDF généré",
+        "emailFormat": "text",
+        "text": "Veuillez trouver ci-joint votre rapport en PDF.",
+        "attachments": [
+          { "binaryProperty": "data" }
+        ]
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2250, 50],
+      "id": "sendEmailRapport",
+      "name": "Envoyer Email Rapport PDF",
+      "credentials": {
+        "smtp": {
+          "id": "xHalNELqyb2WnTcf",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "jsonToBinary",
+        "sourceKey": "contenu",
+        "binaryProperty": "data",
+        "fileName": "index.html",
+        "mimeType": "text/html"
+      },
+      "type": "n8n-nodes-base.moveBinaryData",
+      "typeVersion": 1,
+      "position": [1850, 300],
+      "id": "htmlFichierToBinary",
+      "name": "HTML Fichier → index.html"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://gotenberg:3000/forms/chromium/convert/html",
+        "responseFormat": "file",
+        "sendBody": true,
+        "specifyBody": "form-data",
+        "headerParametersUi": {
+          "parameter": [
+            { "name": "Accept", "value": "application/pdf" }
+          ]
+        },
+        "bodyParametersUi": {
+          "parameter": [
+            {
+              "name": "index.html",
+              "value": "data",
+              "type": "file"
+            },
+            { "name": "marginTop", "value": "20" },
+            { "name": "marginBottom", "value": "20" },
+            { "name": "marginLeft", "value": "20" },
+            { "name": "marginRight", "value": "20" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [2050, 300],
+      "id": "gotenbergFichier",
+      "name": "Générer PDF Fichier"
+    },
+    {
+      "parameters": {
+        "fromEmail": "faxtyjosix@gmail.com",
+        "toEmail": "={{ $json.destinataire }}",
+        "subject": "Fichier PDF généré",
+        "emailFormat": "text",
+        "text": "Voici le fichier PDF généré automatiquement.",
+        "attachments": [
+          { "binaryProperty": "data" }
+        ]
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2250, 300],
+      "id": "sendEmailFichier",
+      "name": "Envoyer Email Fichier PDF",
+      "credentials": {
+        "smtp": {
+          "id": "xHalNELqyb2WnTcf",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE taches SET statut = 'terminé', termine_le = NOW() WHERE id = {{ $json.id }};"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [2500, -200],
+      "id": "updateDB_email",
+      "name": "MAJ DB Email",
+      "credentials": {
+        "postgres": {
+          "id": "ZZUpnabLnPQ2NuAw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE taches SET statut = 'terminé', termine_le = NOW() WHERE id = {{ $json.id }};"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [2500, 50],
+      "id": "updateDB_rapport",
+      "name": "MAJ DB Rapport PDF",
+      "credentials": {
+        "postgres": {
+          "id": "ZZUpnabLnPQ2NuAw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE taches SET statut = 'terminé', termine_le = NOW() WHERE id = {{ $json.id }};"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [2500, 300],
+      "id": "updateDB_fichier",
+      "name": "MAJ DB Fichier PDF",
+      "credentials": {
+        "postgres": {
+          "id": "ZZUpnabLnPQ2NuAw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE taches SET statut = 'terminé', termine_le = NOW() WHERE id = {{ $json.id }};"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [2050, 500],
+      "id": "updateDB_autre",
+      "name": "MAJ DB Autre",
+      "credentials": {
+        "postgres": {
+          "id": "ZZUpnabLnPQ2NuAw",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[{ "node": "Chercher tâche en attente", "type": "main", "index": 0 }]]
+    },
+    "Chercher tâche en attente": {
+      "main": [[{ "node": "Tâche trouvée ?", "type": "main", "index": 0 }]]
+    },
+    "Tâche trouvée ?": {
+      "main": [[{ "node": "Passer en cours", "type": "main", "index": 0 }]]
+    },
+    "Passer en cours": {
+      "main": [[{ "node": "Analyse IA Llama 3.2", "type": "main", "index": 0 }]]
+    },
+    "Analyse IA Llama 3.2": {
+      "main": [[{ "node": "Parser JSON IA", "type": "main", "index": 0 }]]
+    },
+    "Parser JSON IA": {
+      "main": [[{ "node": "Switch type_action", "type": "main", "index": 0 }]]
+    },
+    "Switch type_action": {
+      "main": [
+        [{ "node": "Envoyer Email Simple", "type": "main", "index": 0 }],
+        [{ "node": "HTML Rapport → index.html", "type": "main", "index": 0 }],
+        [{ "node": "HTML Fichier → index.html", "type": "main", "index": 0 }],
+        [{ "node": "MAJ DB Autre", "type": "main", "index": 0 }]
+      ]
+    },
+    "HTML Rapport → index.html": {
+      "main": [[{ "node": "Générer PDF Rapport", "type": "main", "index": 0 }]]
+    },
+    "Générer PDF Rapport": {
+      "main": [[{ "node": "Envoyer Email Rapport PDF", "type": "main", "index": 0 }]]
+    },
+    "HTML Fichier → index.html": {
+      "main": [[{ "node": "Générer PDF Fichier", "type": "main", "index": 0 }]]
+    },
+    "Générer PDF Fichier": {
+      "main": [[{ "node": "Envoyer Email Fichier PDF", "type": "main", "index": 0 }]]
+    },
+    "Envoyer Email Simple": {
+      "main": [[{ "node": "MAJ DB Email", "type": "main", "index": 0 }]]
+    },
+    "Envoyer Email Rapport PDF": {
+      "main": [[{ "node": "MAJ DB Rapport PDF", "type": "main", "index": 0 }]]
+    },
+    "Envoyer Email Fichier PDF": {
+      "main": [[{ "node": "MAJ DB Fichier PDF", "type": "main", "index": 0 }]]
+    }
+  }
+}
